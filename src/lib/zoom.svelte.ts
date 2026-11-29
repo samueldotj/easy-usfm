@@ -26,6 +26,7 @@
  */
 
 import { read, write } from "./settings";
+import { rootElement } from "./host";
 
 /** One step. The ratio browsers use, so the sizes feel familiar. */
 const STEP = 1.1;
@@ -57,7 +58,7 @@ class Zoom {
 
   /** Puts the current level where the stylesheet can see it. */
   apply(): void {
-    document.documentElement.style.setProperty(PROPERTY, String(this.level));
+    rootElement().style.setProperty(PROPERTY, String(this.level));
   }
 
   in(): void {

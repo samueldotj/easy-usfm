@@ -18,6 +18,8 @@
    */
 
   import { PALETTE, isMac, keysFor, type PaletteCommand } from "../lib/commands";
+  import { activeElement } from "../lib/host";
+  import { offered } from "../lib/shell";
 
   interface Props {
     /** Runs a command by its id — the same id the native menu emits. */
@@ -31,7 +33,9 @@
   /** The categories, in the order the registry lists them. */
   const groups = $derived.by(() => {
     const found = new Map<string, PaletteCommand[]>();
-    for (const command of PALETTE) {
+    // Only what this window offers: a host that opened it on one book has
+    // no New or Open for it, and embedded there is no Print (`offered`).
+    for (const command of PALETTE.filter((c) => offered(c.id))) {
       const list = found.get(command.category) ?? [];
       list.push(command);
       found.set(command.category, list);
@@ -102,7 +106,7 @@
         }
         const items = [...(bar?.querySelectorAll<HTMLElement>(".item") ?? [])];
         if (items.length === 0) return;
-        const on = items.findIndex((item) => item === document.activeElement);
+        const on = items.findIndex((item) => item === activeElement());
         const step = event.key === "ArrowDown" ? 1 : -1;
         items[(on + step + items.length) % items.length]?.focus();
         break;
@@ -119,8 +123,11 @@
   $effect(() => {
     if (open === null) return;
 
+    // The composed path rather than the target: embedded in another page,
+    // a click inside this bar reaches the document retargeted to the shadow
+    // host, which the bar does not contain.
     const dismiss = (event: MouseEvent) => {
-      if (!bar?.contains(event.target as Node)) open = null;
+      if (!bar || !event.composedPath().includes(bar)) open = null;
     };
     // Capture, so a click on something that stops propagation still closes it.
     document.addEventListener("mousedown", dismiss, true);

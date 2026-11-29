@@ -10,6 +10,8 @@
  * joins it at P1.10, and the web implementation at P2.12.
  */
 
+import { isEmbedded } from "./host";
+
 /** Whether the desktop shell is hosting us. */
 export function isDesktop(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -70,8 +72,22 @@ export async function readProfile(): Promise<void> {
 
 /** Whether a command id is one this window offers. */
 export function offered(id: string): boolean {
+  // Embedded in another application's page, Print would print that page:
+  // `window.print()` is the window's, and the window is not ours.
+  if (isEmbedded() && id === "print") return false;
   if (!bookOnly) return true;
   return id !== "new" && id !== "open" && !id.startsWith("recent:");
+}
+
+/**
+ * Whether the native menu bar is this window's.
+ *
+ * True for easy-usfm's own window. False in the browser, and false embedded
+ * in another application's window, whose menu (if it has one) is its own —
+ * both of which show the in-page menu bar instead.
+ */
+export function hasNativeMenu(): boolean {
+  return isDesktop() && !isEmbedded();
 }
 
 /**

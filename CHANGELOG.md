@@ -4,6 +4,15 @@ Notable changes, newest first. Versions follow [semantic versioning](https://sem
 
 ## Unreleased
 
+* **The editor can be mounted inside another application's page.**
+  `npm run build:embed` builds `dist-embed/easy-usfm.js`, whose
+  `mountEditor(element)` puts the editor in a shadow root on that element, so
+  the two pages' styles stay apart. BibleCompose opens its books this way, in
+  its own window. Embedded, the editor shows its in-page menu bar, keeps its
+  shortcuts to itself, and offers no Print. The plugin's new `attach` gives a
+  host window one book to edit without opening a window for it. easy-usfm's
+  own window is unchanged.
+
 * **BibleCompose opens this editor in its own window.** The desktop shell
   (opening, the save ladder, recovery, watching) is now a Tauri plugin,
   `tauri-plugin-easy-usfm`, and easy-usfm's app is a small window around it.

@@ -64,3 +64,4 @@ corpus/.catalog.csv
 # --- Specification stylesheets, cached by `xtask markers generate` ---
 # markers.toml is generated from these and committed; the sources are not.
 xtask/.spec/
+dist-embed

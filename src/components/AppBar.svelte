@@ -18,7 +18,7 @@
   import { PALETTE, isMac, keysFor } from "../lib/commands";
   import { doc } from "../lib/document.svelte";
   import { layout } from "../lib/layout.svelte";
-  import { isDesktop } from "../lib/shell";
+  import { hasNativeMenu } from "../lib/shell";
   import { theme, type Theme } from "../lib/theme.svelte";
   import Icon from "./Icon.svelte";
   import MenuBar from "./MenuBar.svelte";
@@ -38,7 +38,8 @@
   let { onrun, onpalette, chapter = null, section = null, reference = null }: Props = $props();
 
   const mac = isMac();
-  const desktop = isDesktop();
+  /** Whether a native menu bar is above this one, so this one stands down. */
+  const desktop = hasNativeMenu();
   const paletteKeys = $derived(keysFor("Ctrl K", mac) ?? "Ctrl K");
 
   /** The verse alone, since the breadcrumb has already said the chapter. */

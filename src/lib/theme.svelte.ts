@@ -16,6 +16,7 @@
  */
 
 import { read, write } from "./settings";
+import { rootElement } from "./host";
 
 export type Theme = "light" | "dark" | "system";
 export type Resolved = "light" | "dark";
@@ -71,9 +72,15 @@ class ThemeState {
     this.apply();
   }
 
-  private apply(): void {
+  /**
+   * Puts the theme where the style sheet can see it.
+   *
+   * Public so an embedding can put it on a new host: the state is the
+   * module's, and one module serves every book opened in a session.
+   */
+  apply(): void {
     this.resolved = resolve(this.current);
-    document.documentElement.dataset["theme"] = this.resolved;
+    rootElement().dataset["theme"] = this.resolved;
   }
 }
 

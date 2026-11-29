@@ -47,8 +47,10 @@
   import { ScrollSync, elementFor, scrollTo, topmostOffset, type Pane } from "./lib/scrollsync";
   import { SnapshotSchedule } from "./lib/snapshots";
   import type { LaunchQueueHost } from "./lib/launch";
+  import { activeElement, embedding, inside, isEmbedded, rootElement, scope } from "./lib/host";
   import {
     confirmed,
+    hasNativeMenu,
     invokeShell,
     isDesktop,
     listenHere,
@@ -255,7 +257,11 @@ ${href}`))
    * read, not of whichever half the pointer happens to be over.
    */
   $effect(() => {
-    const onWheel = (event: WheelEvent) => zoom.wheel(event);
+    // Embedded, only over the editor: the rest of the host's page is not a
+    // document this zooms.
+    const onWheel = (event: WheelEvent) => {
+      if (inside(event)) zoom.wheel(event);
+    };
     window.addEventListener("wheel", onWheel, { passive: false });
     return () => window.removeEventListener("wheel", onWheel);
   });
@@ -529,10 +535,15 @@ ${href}`))
       // Before anything that offers a command, so a window opened on one book
       // never shows a New it would refuse.
       await readProfile();
-      await guardTheWindow();
-      await listenToMenu();
-      // The shell starts with an empty Open Recent; the list lives here.
-      await doc.pushRecentToMenu();
+      // Embedded in another application's window, that window and its menu
+      // are the host's: it closes the editor through `requestClose`, and the
+      // commands come from the in-page menu bar.
+      if (!isEmbedded()) {
+        await guardTheWindow();
+        await listenToMenu();
+        // The shell starts with an empty Open Recent; the list lives here.
+        await doc.pushRecentToMenu();
+      }
 
       // A book double-clicked in BibleCompose, or a file association. Before
       // the update question below, so a prompt never lands over a document
@@ -718,6 +729,13 @@ ${href}`))
    * Both are set, because the webview's is what a browser tab shows.
    */
   $effect(() => {
+    // Embedded, the page and the window are the host's to title, so the host
+    // is told instead and says what it likes.
+    const host = embedding();
+    if (host) {
+      host.onstate?.({ title: doc.title, dirty: doc.dirty });
+      return;
+    }
     document.title = doc.title;
     if (isDesktop()) void setWindowTitle(doc.title);
   });
@@ -734,7 +752,7 @@ ${href}`))
    * panel -- which show the same Scripture -- are set the same way.
    */
   $effect(() => {
-    document.documentElement.style.setProperty("--line-height", String(fonts.lineHeight));
+    rootElement().style.setProperty("--line-height", String(fonts.lineHeight));
   });
 
   /**
@@ -751,13 +769,13 @@ ${href}`))
    * remember.
    */
   function cyclePanes(forward: boolean): void {
-    const panes = [...document.querySelectorAll<HTMLElement>("[data-pane]")].filter(
+    const panes = [...scope().querySelectorAll<HTMLElement>("[data-pane]")].filter(
       // A collapsed panel is not somewhere focus can usefully go.
       (pane) => pane.offsetParent !== null,
     );
     if (panes.length === 0) return;
 
-    const at = panes.findIndex((pane) => pane.contains(document.activeElement));
+    const at = panes.findIndex((pane) => pane.contains(activeElement()));
     const next = panes[(at + (forward ? 1 : -1) + panes.length) % panes.length];
 
     // The pane itself is a region, not a control. Focus goes to the thing
@@ -906,7 +924,7 @@ ${href}`))
    * falling back to the region -- which is the rule F6 already follows.
    */
   function focusPane(label: string): void {
-    const pane = [...document.querySelectorAll<HTMLElement>("[data-pane]")].find(
+    const pane = [...scope().querySelectorAll<HTMLElement>("[data-pane]")].find(
       (candidate) => candidate.getAttribute("aria-label") === label,
     );
     if (!pane) return;
@@ -964,22 +982,32 @@ ${href}`))
     const window = getCurrentWindow();
 
     await window.onCloseRequested(async (event) => {
-      if (!(await doc.confirmDiscard())) {
-        event.preventDefault();
-        return;
-      }
-
-      // A clean close, so this file is no longer ours (FILE-FIDELITY 4). Left
-      // behind, the lock reads as a crash on the next launch and offers a
-      // recovery nobody needs. Awaited: the window is about to be destroyed,
-      // and a promise in flight when that happens never lands.
-      const held = doc.path;
-      if (held) await doc.releaseLock(held);
-      await doc.unwatch();
-      // The user chose to discard, so there is nothing outstanding worth
-      // keeping -- and a snapshot written here would be offered back next time.
-      if (!doc.dirty) await doc.clearSnapshots();
+      if (!(await requestClose())) event.preventDefault();
     });
+  }
+
+  /**
+   * Asks to close the document, and lets go of it if the answer is yes.
+   *
+   * Exported for a host that embeds the editor in its own window
+   * (`src/embed.ts`): closing the editor there is not closing a window, so
+   * the host asks through this rather than through a close event. `false`
+   * means the person chose to keep working, and nothing has changed.
+   */
+  export async function requestClose(): Promise<boolean> {
+    if (!(await doc.confirmDiscard())) return false;
+
+    // A clean close, so this file is no longer ours (FILE-FIDELITY 4). Left
+    // behind, the lock reads as a crash on the next launch and offers a
+    // recovery nobody needs. Awaited: the window may be about to be destroyed,
+    // and a promise in flight when that happens never lands.
+    const held = doc.path;
+    if (held) await doc.releaseLock(held);
+    await doc.unwatch();
+    // The user chose to discard, so there is nothing outstanding worth
+    // keeping -- and a snapshot written here would be offered back next time.
+    if (!doc.dirty) await doc.clearSnapshots();
+    return true;
   }
 
   /**
@@ -1055,7 +1083,10 @@ ${href}`))
    * well would fire every command twice.
    */
   function onKeyDown(event: KeyboardEvent): void {
-    if (isDesktop()) return;
+    // Under a native menu the accelerators are the menu's. Embedded, only a
+    // key pressed in the editor is the editor's: the host's page has
+    // shortcuts of its own.
+    if (hasNativeMenu() || !inside(event)) return;
 
     // Ctrl on Windows and Linux, Command on macOS (PRODUCT §7).
     const accel = event.ctrlKey || event.metaKey;
@@ -1148,9 +1179,10 @@ ${href}`))
       case "p":
         // The panel first, not the printer. Every setting in it changes what
         // comes out, and the browser's own dialog cannot ask about any of them
-        // (PRODUCT 8). Print is the button at the end of it.
+        // (PRODUCT 8). Print is the button at the end of it. Through
+        // `command`, so a window that offers no Print does nothing.
         event.preventDefault();
-        printSettings?.open();
+        void command("print");
         break;
     }
   }

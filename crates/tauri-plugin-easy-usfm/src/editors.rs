@@ -42,6 +42,10 @@ struct Editor {
     launched: Option<PathBuf>,
     /// What Open Recent shows, as the interface last pushed it.
     recent: Vec<String>,
+    /// Given a book by [`attach`] rather than opened by [`open_editor`]: the
+    /// window is the host's, with no menu of the editor's and no part in
+    /// [`editor_labels`].
+    attached: bool,
 }
 
 #[derive(Debug, Default)]
@@ -67,6 +71,7 @@ impl Editors {
                     // file was meant for.
                     launched: launched.take(),
                     recent: Vec::new(),
+                    attached: false,
                 },
             );
         }
@@ -96,6 +101,32 @@ impl Editors {
                 .unwrap_or_default()
         })
         .unwrap_or_default()
+    }
+
+    fn attach(&self, label: &str, path: PathBuf) {
+        self.with(|inner| {
+            inner.windows.insert(
+                label.to_string(),
+                Editor {
+                    launched: Some(path),
+                    recent: Vec::new(),
+                    attached: true,
+                },
+            )
+        });
+    }
+
+    fn detach(&self, label: &str) {
+        self.with(|inner| {
+            if inner.windows.get(label).is_some_and(|e| e.attached) {
+                inner.windows.remove(label);
+            }
+        });
+    }
+
+    fn attached(&self, label: &str) -> bool {
+        self.with(|inner| inner.windows.get(label).is_some_and(|e| e.attached))
+            .unwrap_or(false)
     }
 
     /// Whether a window opened on one book may open this file.
@@ -163,6 +194,7 @@ pub fn open_editor<R: Runtime>(
             Editor {
                 launched: Some(path.clone()),
                 recent: Vec::new(),
+                attached: false,
             },
         )
     });
@@ -185,6 +217,39 @@ pub fn open_editor<R: Runtime>(
     built
 }
 
+/// Gives a window the host already has one book to edit.
+///
+/// For a host that mounts the editor's interface in a page of its own
+/// (easy-usfm's `src/embed.ts`) rather than opening a window for it: the
+/// window is the host's, keeps whatever menu the host gave it, and is never
+/// closed by the plugin. Every command the interface sends from that window
+/// then acts on this book, and — under [`Builder::book_only`](crate::Builder::book_only)
+/// — on no other.
+///
+/// Attaching another book replaces the first. The interface should have been
+/// closed first, which is what lets go of the first book's lock and watch.
+pub fn attach<R: Runtime>(app: &AppHandle<R>, label: &str, path: impl Into<PathBuf>) {
+    if let Some(editors) = app.try_state::<Editors>() {
+        editors.attach(label, path.into());
+    }
+    if let Some(watch) = app.try_state::<crate::watch::FileWatch>() {
+        watch.forget(label);
+    }
+}
+
+/// Takes the book back from a window [`attach`] gave one to.
+///
+/// After this the window's commands open nothing, which is the state it was
+/// in before. A window that was never attached is left alone.
+pub fn detach<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    if let Some(editors) = app.try_state::<Editors>() {
+        editors.detach(label);
+    }
+    if let Some(watch) = app.try_state::<crate::watch::FileWatch>() {
+        watch.forget(label);
+    }
+}
+
 /// Whether the window with this label is an editor.
 pub fn is_editor<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
     app.try_state::<Editors>()
@@ -197,7 +262,14 @@ pub fn editor_labels<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
         return Vec::new();
     };
     let mut labels = editors
-        .with(|inner| inner.windows.keys().cloned().collect::<Vec<_>>())
+        .with(|inner| {
+            inner
+                .windows
+                .iter()
+                .filter(|(_, editor)| !editor.attached)
+                .map(|(label, _)| label.clone())
+                .collect::<Vec<_>>()
+        })
         .unwrap_or_default();
     labels.sort();
     labels
@@ -360,7 +432,9 @@ pub fn set_recent_files<R: Runtime>(
             editor.recent = paths;
         }
     });
-    if options.file_menu == FileMenu::Book {
+    // A window opened on one book has no Open Recent, and an attached one has
+    // no menu of the editor's at all.
+    if options.file_menu == FileMenu::Book || editors.attached(window.label()) {
         return Ok(());
     }
     install_menu_soon(&window);
@@ -428,6 +502,7 @@ mod tests {
                 Editor {
                     launched: Some("a.usfm".into()),
                     recent: vec!["x".into()],
+                    attached: false,
                 },
             );
             inner.windows.insert(
@@ -435,6 +510,7 @@ mod tests {
                 Editor {
                     launched: Some("b.usfm".into()),
                     recent: Vec::new(),
+                    attached: false,
                 },
             );
         });
@@ -461,6 +537,7 @@ mod tests {
                 Editor {
                     launched: Some(book.clone()),
                     recent: Vec::new(),
+                    attached: false,
                 },
             )
         });
@@ -469,6 +546,43 @@ mod tests {
         assert!(editors.may_open("editor-a", &dir.path().join(".").join("01_GEN.usfm")));
         assert!(!editors.may_open("editor-a", &other));
         assert!(!editors.may_open("not-an-editor", &book));
+    }
+
+    /// **An attached window edits its book, the next one replaces it, and
+    /// detaching leaves it with none** — and none of that touches a window the
+    /// plugin opened itself.
+    #[test]
+    fn an_attached_window_holds_one_book_at_a_time() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let genesis = dir.path().join("01_GEN.usfm");
+        let exodus = dir.path().join("02_EXO.usfm");
+        std::fs::write(&genesis, "\\id GEN\n").expect("write");
+        std::fs::write(&exodus, "\\id EXO\n").expect("write");
+
+        let editors = Editors::new(&options(&["standalone"]), None);
+        editors.attach("main", genesis.clone());
+        assert!(editors.attached("main"));
+        assert!(editors.may_open("main", &genesis));
+        assert!(!editors.may_open("main", &exodus));
+
+        editors.attach("main", exodus.clone());
+        assert!(editors.may_open("main", &exodus));
+        assert!(
+            !editors.may_open("main", &genesis),
+            "the first book was replaced"
+        );
+
+        editors.detach("main");
+        assert!(!editors.attached("main"));
+        assert!(
+            !editors.may_open("main", &exodus),
+            "a detached window opens nothing"
+        );
+
+        // Detaching a window that was not attached is not a way to close it.
+        editors.detach("standalone");
+        assert!(editors.contains("standalone"));
+        assert!(!editors.attached("standalone"));
     }
 
     /// The same file is the same window, and two files are two.

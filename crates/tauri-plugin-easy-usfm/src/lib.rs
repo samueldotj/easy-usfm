@@ -36,7 +36,7 @@ use serde::Serialize;
 use tauri::plugin::TauriPlugin;
 use tauri::{Manager, Runtime};
 
-pub use editors::{editor_labels, is_editor, open_editor, EDITOR_LABEL_PREFIX};
+pub use editors::{attach, detach, editor_labels, is_editor, open_editor, EDITOR_LABEL_PREFIX};
 
 /// What the plugin is called: the `plugin:easy-usfm|…` the interface invokes,
 /// and the `easy-usfm:default` a capability grants.

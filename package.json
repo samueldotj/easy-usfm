@@ -17,6 +17,7 @@
     "wasm": "wasm-pack build crates/easy-usfm-wasm --target web --out-dir ../../src/generated/wasm --out-name easy_usfm_wasm --release",
     "dev": "npm run wasm && vite",
     "build": "npm run wasm && vite build",
+    "build:embed": "npm run wasm && vite build --config vite.embed.config.ts",
     "preview": "vite preview",
     "lint": "node scripts/lint-logical.mjs",
     "check": "npm run lint && svelte-check --tsconfig ./tsconfig.json",
