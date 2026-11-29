@@ -21,6 +21,13 @@ export interface Embedding {
   root: ShadowRoot;
   /** Told whenever the title or the unsaved state changes. */
   onstate?: (state: { title: string; dirty: boolean }) => void;
+  /**
+   * The host shows the editor's commands in a native menu of its own
+   * (`commands()` and `run()` on the handle), so the in-page menu bar stands
+   * down, and so do the editor's own shortcuts — the menu's accelerators are
+   * the ones that run, exactly as under easy-usfm's own native menu.
+   */
+  hostMenu?: boolean;
 }
 
 let current: Embedding | null = null;
@@ -38,6 +45,11 @@ export function embedding(): Embedding | null {
 /** Whether another application's page is hosting the interface. */
 export function isEmbedded(): boolean {
   return current !== null;
+}
+
+/** Whether the host carries the editor's commands in a native menu. */
+export function hostHasMenu(): boolean {
+  return current?.hostMenu === true;
 }
 
 /**

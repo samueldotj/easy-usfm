@@ -10,7 +10,7 @@
  * joins it at P1.10, and the web implementation at P2.12.
  */
 
-import { isEmbedded } from "./host";
+import { hostHasMenu, isEmbedded } from "./host";
 
 /** Whether the desktop shell is hosting us. */
 export function isDesktop(): boolean {
@@ -82,12 +82,13 @@ export function offered(id: string): boolean {
 /**
  * Whether the native menu bar is this window's.
  *
- * True for easy-usfm's own window. False in the browser, and false embedded
- * in another application's window, whose menu (if it has one) is its own —
- * both of which show the in-page menu bar instead.
+ * True for easy-usfm's own window, and embedded in a host that puts the
+ * editor's commands in its own native menu. False in the browser, and
+ * embedded in a host that does not — both of which show the in-page menu bar
+ * instead.
  */
 export function hasNativeMenu(): boolean {
-  return isDesktop() && !isEmbedded();
+  return isDesktop() && (!isEmbedded() || hostHasMenu());
 }
 
 /**

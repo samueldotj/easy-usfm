@@ -987,6 +987,15 @@ ${href}`))
   }
 
   /**
+   * Runs a command by its id, for a host whose native menu carries the
+   * editor's commands (`src/embed.ts`). The same switch the menu, the toolbar
+   * and the palette all use, so a host's menu cannot do anything they do not.
+   */
+  export async function runCommand(id: string): Promise<void> {
+    await command(id);
+  }
+
+  /**
    * Asks to close the document, and lets go of it if the answer is yes.
    *
    * Exported for a host that embeds the editor in its own window
